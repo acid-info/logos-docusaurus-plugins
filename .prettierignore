@@ -7,3 +7,5 @@ coverage
 __fixtures__
 
 packages/logos-*/lib/*
+
+/.nx/workspace-data
