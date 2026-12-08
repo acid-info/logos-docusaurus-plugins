@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.4-alpha.2](https://github.com/acid-info/logos-docusaurus-plugins/compare/v1.0.4-alpha.1...v1.0.4-alpha.2) (2026-12-08)
+
+### Bug Fixes
+
+- **logos-docusaurus-theme:** read the admin-acid subscribe response ([#319](https://github.com/acid-info/logos-docusaurus-plugins/issues/319)) ([2aa1db8](https://github.com/acid-info/logos-docusaurus-plugins/commit/2aa1db8ffb00fcb2e8a23b729d561cf5095d5963))
+
 ## [1.0.4-alpha.1](https://github.com/acid-info/logos-docusaurus-plugins/compare/v1.0.4-alpha.0...v1.0.4-alpha.1) (2026-12-08)
 
 **Note:** Version bump only for package @acid-info/logos-docusaurus-theme
