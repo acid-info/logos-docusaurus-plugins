@@ -38,7 +38,8 @@
     "node": ">=20.0"
   },
   "devDependencies": {
-    "@types/lodash": "^4.14.186"
+    "@types/lodash": "^4.14.186",
+    "typescript": "~5.2.2"
   },
   "gitHead": "a798e02403ae79c901e53e30150377f983ddf2f5"
 }
