@@ -62,15 +62,14 @@ jobs:
       - name: Publish
         id: publish
         run: |
-          mkdir ${{ runner.temp }}/${{ steps.branch_name.outputs.name }}
-          yarn lerna publish prerelease --canary --no-private --yes --exact --dist-tag=${{ steps.branch_name.outputs.name }} --preid=${{ steps.branch_name.outputs.name }} --summary-file=${{ runner.temp }}/${{ steps.branch_name.outputs.name }}
+          yarn lerna publish prerelease --canary --no-private --yes --exact --dist-tag=${{ steps.branch_name.outputs.name }} --preid=${{ steps.branch_name.outputs.name }} --summary-file=lerna-publish-summary.json
 
       - uses: actions/github-script@v8
         with:
           github-token: ${{secrets.GITHUB_TOKEN}}
           script: |
             const fs = require('fs');
-            const summary = JSON.parse(fs.readFileSync('${{ runner.temp }}/${{ steps.branch_name.outputs.name }}/lerna-publish-summary.json', 'utf8'));
+            const summary = JSON.parse(fs.readFileSync('${{ github.workspace }}/lerna-publish-summary.json', 'utf8'));
             const packages = summary.map(pkg => `**${pkg.packageName}@${pkg.version}**\n\`\`\`bash\nyarn add ${pkg.packageName}@${{ steps.branch_name.outputs.name }}\n\`\`\``).join('\n');
             github.rest.issues.createComment({
               issue_number: context.issue.number,
@@ -145,7 +144,7 @@ jobs:
           git config --global user.name '${{ vars.CI_APP_NAME }}[bot]'
           git config --global user.email '${{ vars.CI_BOT_ID }}+${{ vars.CI_APP_NAME }}[bot]@users.noreply.github.com'
           yarn lerna version prerelease --no-private --conventional-commits --conventional-prerelease --preid=${{ steps.preid.outputs.value }} --yes
-          yarn lerna publish from-git --summary-file=${{ runner.temp }} --yes
+          yarn lerna publish from-git --summary-file=lerna-publish-summary.json --yes
         env:
           GITHUB_TOKEN: ${{ steps.create_token.outputs.token }}
 
@@ -153,8 +152,8 @@ jobs:
       #   if: ${{ steps.changes.outputs.changed == 'true' }}
       #   run: |
       #     tag=$(git describe --tags $(git rev-list --tags --max-count=1))
-      #     echo "${{ runner.temp }}/lerna-publish-summary.json";
-      #     if [[ -f "${{ runner.temp }}/lerna-publish-summary.json" ]]; then
+      #     echo "${{ github.workspace }}/lerna-publish-summary.json";
+      #     if [[ -f "${{ github.workspace }}/lerna-publish-summary.json" ]]; then
       #       gh workflow run release-pr.yml --ref $tag;
       #     fi;
       #   env:
@@ -176,7 +175,7 @@ jobs:
 
             try {
               summary = await fs.readFile(
-                "${{ runner.temp }}/lerna-publish-summary.json",
+                "${{ github.workspace }}/lerna-publish-summary.json",
                 "utf8"
               );
             } catch {
@@ -246,7 +245,7 @@ jobs:
         run: |
           git config --global user.name 'github-actions'
           git config --global user.email 'github-actions@users.noreply.github.com'
-          yarn lerna publish from-package --summary-file=${{ runner.temp }}/lerna-publish-summary.json --yes
+          yarn lerna publish from-package --summary-file=lerna-publish-summary.json --yes
 
       - name: Get release commit
         shell: bash
@@ -261,7 +260,7 @@ jobs:
           script: |
             const fs = require('fs');
             const releaseType = "${{ steps.release_type.outputs.value }}";
-            const summary = JSON.parse(fs.readFileSync('${{ runner.temp }}/lerna-publish-summary.json', 'utf8'));
+            const summary = JSON.parse(fs.readFileSync('${{ github.workspace }}/lerna-publish-summary.json', 'utf8'));
             const packages = summary.map(pkg => `**${pkg.packageName}@${pkg.version}**\n\`\`\`bash\nyarn add ${pkg.packageName}@${{ steps.current_version.outputs.value }}\n\`\`\``).join('\n');
 
             const body = `🎉 ${releaseType === 'stable' ? "Stable" : "Beta"} Release!\n\n${packages}`;
