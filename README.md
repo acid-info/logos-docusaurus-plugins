@@ -89,7 +89,7 @@ git clone https://github.com/acid-info/logos-docusaurus-plugins.git
 2. Install the dependencies:
 
 ```bash
-yarn install && yarn link
+yarn install
 
 yarn build
 ```
