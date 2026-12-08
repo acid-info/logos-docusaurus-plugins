@@ -4,6 +4,7 @@ import { Button, TextField, Typography } from '@acid-info/lsd-react'
 import Link, { Props } from '@docusaurus/Link'
 import clsx from 'clsx'
 import { BusinessUnitType } from '@logos-theme/types/theme.types'
+import { parseNewsletterSubscribeResponse } from '../../../lib/newsletter.utils'
 
 export type InputCTASectionProps = {
   title: string
@@ -62,17 +63,13 @@ export const InputCTASection: React.FC<InputCTASectionProps & Props> = ({
         },
       )
 
-      const data = await res.json()
+      const result = await parseNewsletterSubscribeResponse(res)
 
-      if (data?.result?.errors && data?.result?.errors[0]?.context?.length) {
-        setMessage(data?.result?.errors[0].context)
-        return
-      } else if (data?.result?.message?.length) {
-        setMessage(data.result.message)
-        return
-      }
-
-      setMessage(successMessage)
+      setMessage(
+        result.ok
+          ? result.message ?? successMessage
+          : result.message ?? errorMessage,
+      )
     } catch (error) {
       console.log(error)
       setMessage(errorMessage)

@@ -1,5 +1,6 @@
 import { BusinessUnitType } from '@logos-theme/types/theme.types'
 import { useState } from 'react'
+import { parseNewsletterSubscribeResponse } from './newsletter.utils'
 
 export const useNewsletterApi = () => {
   const [busy, setBusy] = useState(false)
@@ -30,12 +31,19 @@ export const useNewsletterApi = () => {
           }),
         },
       )
-      const data = await res.json()
+      const result = await parseNewsletterSubscribeResponse(res)
 
-      setRes({
-        error: false,
-        message: data.result.message,
-      })
+      setRes(
+        result.ok
+          ? {
+              error: false,
+              message: result.message ?? 'Thank you for subscribing!',
+            }
+          : {
+              error: true,
+              message: result.message ?? 'Something went wrong!',
+            },
+      )
     } catch (e) {
       setRes({
         error: true,
