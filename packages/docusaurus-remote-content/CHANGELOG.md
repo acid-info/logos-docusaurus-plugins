@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.0.4-alpha.1](https://github.com/acid-info/logos-docusaurus-plugins/compare/v1.0.4-alpha.0...v1.0.4-alpha.1) (2026-12-08)
+
+### Bug Fixes
+
+- **ci:** declare typescript in packages that build with tsc ([#321](https://github.com/acid-info/logos-docusaurus-plugins/issues/321)) ([438eda3](https://github.com/acid-info/logos-docusaurus-plugins/commit/438eda3ddadfeceb8b5b25db733cb42223af86fa))
+
 ## [1.0.4-alpha.0](https://github.com/acid-info/logos-docusaurus-plugins/compare/v1.0.3-beta.12...v1.0.4-alpha.0) (2026-05-08)
 
 **Note:** Version bump only for package @acid-info/docusaurus-remote-content
