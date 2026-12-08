@@ -1,6 +1,6 @@
 {
   "name": "@acid-info/docusaurus-remote-content",
-  "version": "1.0.4-alpha.0",
+  "version": "1.0.4-alpha.1",
   "description": "Docusaurus remote content",
   "main": "lib/index.js",
   "types": "src/plugin.d.ts",
@@ -40,7 +40,8 @@
     "@docusaurus/utils-validation": "3.8.1",
     "@types/lodash": "^4.14.186",
     "@types/tmp": "^0.2.6",
-    "@types/unzipper": "^0.10.9"
+    "@types/unzipper": "^0.10.9",
+    "typescript": "~5.2.2"
   },
   "gitHead": "a798e02403ae79c901e53e30150377f983ddf2f5"
 }

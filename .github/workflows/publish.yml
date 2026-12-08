@@ -2,18 +2,215 @@ name: Publish
 
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - closed
+  push:
     branches:
       - 'main'
-    types:
-      - closed
+  workflow_dispatch:
+    inputs:
+      version_bump:
+        description: 'Version bump type (patch, minor, major)'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
 
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
+  publish-canary:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && startsWith(github.head_ref, 'topic-')
+    concurrency:
+      group: ${{ github.workflow }}-canary
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get branch name
+        shell: bash
+        run: echo "name=$(echo $GITHUB_HEAD_REF | sed 's/refs\/heads\///' | tr '/' '-')" >> $GITHUB_OUTPUT
+        id: branch_name
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: 1
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build packages
+        run: yarn build
+
+      - name: Publish
+        id: publish
+        run: |
+          yarn lerna publish prerelease --canary --no-private --yes --exact --dist-tag=${{ steps.branch_name.outputs.name }} --preid=${{ steps.branch_name.outputs.name }} --summary-file=lerna-publish-summary.json
+
+      - uses: actions/github-script@v8
+        with:
+          github-token: ${{secrets.GITHUB_TOKEN}}
+          script: |
+            const fs = require('fs');
+            const summary = JSON.parse(fs.readFileSync('${{ github.workspace }}/lerna-publish-summary.json', 'utf8'));
+            const packages = summary.map(pkg => `**${pkg.packageName}@${pkg.version}**\n\`\`\`bash\nyarn add ${pkg.packageName}@${{ steps.branch_name.outputs.name }}\n\`\`\``).join('\n');
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `🎉 Canary Release!\n\n${packages}`
+            })
+
+  prerelease:
+    concurrency:
+      group: ${{ github.workflow }}-prerelease
+      cancel-in-progress: true
+
+    if: github.event_name == 'push' && github.actor_id != vars.CI_BOT_ID && !contains(github.event.head_commit.message, format('chore{0} release', ':'))
+    permissions:
+      contents: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - id: create_token
+        uses: tibdex/github-app-token@v2
+        with:
+          app_id: ${{ secrets.CI_APP_ID }}
+          private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permissions: >-
+            { "contents": "write", "statuses": "write" }
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: 1
+          token: ${{ steps.create_token.outputs.token }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Extract version from lerna.json
+        run: echo "value=$(jq .version lerna.json -r)" >> $GITHUB_OUTPUT
+        id: current_version
+
+      - name: Determine Prerelease Preid
+        shell: bash
+        run: echo "value=$([[ ${{ steps.current_version.outputs.value }} =~ beta ]] && echo "beta" || echo "alpha")" >> $GITHUB_OUTPUT
+        id: preid
+
+      - name: Check for changed packages
+        id: changes
+        run: |
+          error_filename="${{ runner.temp }}/changes_errors.log";
+          changes=$(echo $(yarn -s lerna changed --json --loglevel 2>>$error_filename) 2>>$error_filename);
+          cat $error_filename;
+          count=$([[ -n $changes ]] && echo $(echo $changes | jq '. | map(select(.private == false)) | length')) || echo 0
+          changed=$([[ $changes > 0 ]] && echo "true" || echo "false")
+          echo "changes=$count" >> $GITHUB_OUTPUT
+          echo "changed=$changed" >> $GITHUB_OUTPUT
+
+          echo "changes: $changes - changed: $changed"
+
+      - name: Build packages
+        run: yarn build
+
+      - name: Publish
+        id: publish
+        if: ${{ steps.changes.outputs.changed == 'true' }}
+        run: |
+          git config --global user.name '${{ vars.CI_APP_NAME }}[bot]'
+          git config --global user.email '${{ vars.CI_BOT_ID }}+${{ vars.CI_APP_NAME }}[bot]@users.noreply.github.com'
+          yarn lerna version prerelease --no-private --conventional-commits --conventional-prerelease --preid=${{ steps.preid.outputs.value }} --yes
+          yarn lerna publish from-git --summary-file=lerna-publish-summary.json --yes
+        env:
+          GITHUB_TOKEN: ${{ steps.create_token.outputs.token }}
+
+      # - name: Run release-pr.yaml workflow
+      #   if: ${{ steps.changes.outputs.changed == 'true' }}
+      #   run: |
+      #     tag=$(git describe --tags $(git rev-list --tags --max-count=1))
+      #     echo "${{ github.workspace }}/lerna-publish-summary.json";
+      #     if [[ -f "${{ github.workspace }}/lerna-publish-summary.json" ]]; then
+      #       gh workflow run release-pr.yml --ref $tag;
+      #     fi;
+      #   env:
+      #     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get release commit
+        if: ${{ steps.changes.outputs.changed == 'true' }}
+        shell: bash
+        run: echo "sha=$(git rev-parse --verify HEAD)" >> $GITHUB_OUTPUT
+        id: release_commit
+
+      - uses: actions/github-script@v8
+        if: ${{ steps.changes.outputs.changed == 'true' }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require("fs/promises");
+            let summary = null;
+
+            try {
+              summary = await fs.readFile(
+                "${{ github.workspace }}/lerna-publish-summary.json",
+                "utf8"
+              );
+            } catch {
+              console.log("No new releases!");
+            }
+
+            if (!summary) return;
+
+            summary = JSON.parse(summary);
+
+            const packages = summary
+              .map(
+                (pkg) =>
+                  `**${pkg.packageName}@${pkg.version}**\n\`\`\`bash\nyarn add ${pkg.packageName}@${pkg.version}\n\`\`\``
+              )
+              .join("\n");
+
+            const preid = "${{ steps.preid.outputs.value }}";
+
+            github.rest.repos.createCommitComment({
+              commit_sha: "${{ steps.release_commit.outputs.sha }}",
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `🎉 ${preid === 'alpha' ? 'Alpha' : 'Beta'} Release!\n\n${packages}`,
+            });
+
   publish:
-    if: ${{ (github.head_ref == 'release-stable' || github.head_ref == 'release-beta') && github.event.pull_request.merged == true }}
+    if: ${{ github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.base.ref == 'main' && (github.head_ref == 'release-stable' || github.head_ref == 'release-beta') && github.event.pull_request.merged == true }}
+    concurrency:
+      group: ${{ github.workflow }}-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      pull-requests: write
     runs-on: ubuntu-latest
 
     steps:
@@ -21,6 +218,15 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: 1
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
 
       - name: Extract version from lerna.json
         run: echo "value=$(jq .version lerna.json -r)" >> $GITHUB_OUTPUT
@@ -31,21 +237,6 @@ jobs:
         run: echo "value=$([[ ${{ steps.current_version.outputs.value }} =~ beta ]] && echo "beta" || echo "stable")" >> $GITHUB_OUTPUT
         id: release_type
 
-      - uses: actions/setup-node@v3
-        with:
-          node-version: '20'
-          cache: 'yarn'
-
-      - name: Configure npm auth
-        run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > $GITHUB_WORKSPACE/.npmrc
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Install dependencies
-        run: |
-          yarn install --frozen-lockfile
-          yarn lerna link
-
       - name: Build all packages
         run: yarn build
 
@@ -54,11 +245,7 @@ jobs:
         run: |
           git config --global user.name 'github-actions'
           git config --global user.email 'github-actions@users.noreply.github.com'
-          echo ".npmrc" >> .git/info/exclude
-          echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > .npmrc
-          yarn lerna publish from-package --summary-file=${{ runner.temp }}/lerna-publish-summary.json --yes
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          yarn lerna publish from-package --summary-file=lerna-publish-summary.json --yes
 
       - name: Get release commit
         shell: bash
@@ -67,13 +254,13 @@ jobs:
           echo "sha=$COMMIT_HASH" >> $GITHUB_OUTPUT
         id: release_commit
 
-      - uses: actions/github-script@v6
+      - uses: actions/github-script@v8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const fs = require('fs');
             const releaseType = "${{ steps.release_type.outputs.value }}";
-            const summary = JSON.parse(fs.readFileSync('${{ runner.temp }}/lerna-publish-summary.json', 'utf8'));
+            const summary = JSON.parse(fs.readFileSync('${{ github.workspace }}/lerna-publish-summary.json', 'utf8'));
             const packages = summary.map(pkg => `**${pkg.packageName}@${pkg.version}**\n\`\`\`bash\nyarn add ${pkg.packageName}@${{ steps.current_version.outputs.value }}\n\`\`\``).join('\n');
 
             const body = `🎉 ${releaseType === 'stable' ? "Stable" : "Beta"} Release!\n\n${packages}`;
@@ -90,4 +277,78 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               body,
+            });
+
+  beta-release:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build packages
+        run: yarn build
+
+      - name: Configure Git
+        run: |
+          git config --global user.name 'github-actions'
+          git config --global user.email 'github-actions@users.noreply.github.com'
+      - name: Create beta version
+        id: version
+        run: |
+          # Create a version update with beta tag
+          output=$(yarn lerna version ${{ github.event.inputs.version_bump }} \
+            --conventional-commits \
+            --conventional-prerelease \
+            --preid beta \
+            --no-private \
+            --yes)
+          # Extract the created version number
+          VERSION=$(echo "$output" | grep -o 'v[0-9]\+\.[0-9]\+\.[0-9]\+-beta\.[0-9]\+')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          # Store changes for PR description
+          CHANGES=$(echo "$output" | sed -n '/Changes:/,$p' | sed -n '/^ - .* => .*$/p')
+          echo "changes<<EOF" >> $GITHUB_OUTPUT
+          echo "$CHANGES" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Publish packages
+        run: |
+          yarn lerna publish from-git --yes
+
+      - name: Create release summary
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const version = "${{ steps.version.outputs.version }}";
+            const changes = `${{ steps.version.outputs.changes }}`;
+            await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: version,
+              name: `Beta Release ${version}`,
+              body: `## Beta Release\n\nThis beta release includes the following package updates:\n\`\`\`\n${changes}\n\`\`\``,
+              prerelease: true
+            });
+            await github.rest.repos.createCommitComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              commit_sha: context.sha,
+              body: `🎉 Beta Release ${version} published successfully!\n\n\`\`\`\n${changes}\n\`\`\``
             });
